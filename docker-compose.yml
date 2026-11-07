@@ -1,0 +1,169 @@
+name: shoploc
+
+services:
+
+  # ---------- Shared application database (used by all business services) ----------
+  shoploc-db:
+    image: postgres:16
+    container_name: shoploc-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-shoploc}
+      POSTGRES_USER: ${DB_USER:-shoploc}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is missing in the .env file}
+    ports:
+      - "${DB_HOST_PORT:-5432}:5432"
+    volumes:
+      - shoploc-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-shoploc} -d ${DB_NAME:-shoploc}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - shoploc-network
+
+  # ---------- Dedicated Keycloak database (isolated from the application data) ----------
+  keycloak-db:
+    image: postgres:16
+    container_name: shoploc-keycloak-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${KEYCLOAK_DB_NAME:-keycloak}
+      POSTGRES_USER: ${KEYCLOAK_DB_USER:-keycloak}
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?KEYCLOAK_DB_PASSWORD is missing in the .env file}
+    # No published port: only Keycloak reaches this database, through the Docker network
+    volumes:
+      - keycloak-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${KEYCLOAK_DB_USER:-keycloak} -d ${KEYCLOAK_DB_NAME:-keycloak}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - shoploc-network
+
+  # ---------- Authentication ----------
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: shoploc-keycloak
+    restart: unless-stopped
+    # start-dev is meant for development only; --import-realm loads realm-shoploc.json at startup
+    command: start-dev --import-realm
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/${KEYCLOAK_DB_NAME:-keycloak}
+      KC_DB_USERNAME: ${KEYCLOAK_DB_USER:-keycloak}
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD is missing in the .env file}
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "${KEYCLOAK_HOST_PORT:-8180}:8080"
+    volumes:
+      # The realm is imported only if it does not exist yet; an existing realm is left untouched
+      - ./keycloak/realm-shoploc.json:/opt/keycloak/data/import/realm-shoploc.json:ro
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
+    healthcheck:
+      # Keycloak has no curl: query the management port (9000) with plain bash
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && echo -e 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"status\": \"UP\"' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 40s
+    networks:
+      - shoploc-network
+
+  # ---------- Centralized configuration ----------
+  config-server:
+    image: ${DOCKERHUB_USER}/shoploc-config-server:${CONFIG_TAG:-develop}
+    container_name: shoploc-config-server
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 8888
+      # If the Config Server reads a Git repository of configuration files:
+      # SPRING_CLOUD_CONFIG_SERVER_GIT_URI: ${CONFIG_REPO_URI}
+    ports:
+      - "8888:8888"
+    networks:
+      - shoploc-network
+
+  # ---------- Business microservices (all use the shared database) ----------
+  catalog-service:
+    image: ${DOCKERHUB_USER}/shoploc-catalog-service:${CATALOG_TAG:-develop}
+    container_name: shoploc-catalog-service
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 8080
+      SPRING_DATASOURCE_URL: jdbc:postgresql://shoploc-db:5432/${DB_NAME:-shoploc}
+      SPRING_DATASOURCE_USERNAME: ${DB_USER:-shoploc}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+      # Only if the service embeds the Spring Cloud Config client:
+      # SPRING_CONFIG_IMPORT: optional:configserver:http://config-server:8888
+    ports:
+      - "${CATALOG_HOST_PORT:-8081}:8080"
+    depends_on:
+      shoploc-db:
+        condition: service_healthy
+      config-server:
+        condition: service_started
+    networks:
+      - shoploc-network
+
+  order-service:
+    image: ${DOCKERHUB_USER}/shoploc-order-service:${ORDER_TAG:-develop}
+    container_name: shoploc-order-service
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 8080
+      SPRING_DATASOURCE_URL: jdbc:postgresql://shoploc-db:5432/${DB_NAME:-shoploc}
+      SPRING_DATASOURCE_USERNAME: ${DB_USER:-shoploc}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+      # SPRING_CONFIG_IMPORT: optional:configserver:http://config-server:8888
+    ports:
+      - "${ORDER_HOST_PORT:-8082}:8080"
+    depends_on:
+      shoploc-db:
+        condition: service_healthy
+      config-server:
+        condition: service_started
+    networks:
+      - shoploc-network
+
+  # ---------- Single entry point ----------
+  api-gateway:
+    image: ${DOCKERHUB_USER}/shoploc-api-gateway:${GATEWAY_TAG:-develop}
+    container_name: shoploc-api-gateway
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 8080
+      # Internal service URLs, to be used in the gateway routes (see section 4)
+      CATALOG_SERVICE_URL: http://catalog-service:8080
+      ORDER_SERVICE_URL: http://order-service:8080
+      # Enable once Keycloak security is wired in (see section 4):
+      # SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: http://localhost:${KEYCLOAK_HOST_PORT:-8180}/realms/shoploc
+      # SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/shoploc/protocol/openid-connect/certs
+      # SPRING_CONFIG_IMPORT: optional:configserver:http://config-server:8888
+    ports:
+      - "8080:8080"
+    depends_on:
+      config-server:
+        condition: service_started
+      catalog-service:
+        condition: service_started
+      order-service:
+        condition: service_started
+      keycloak:
+        condition: service_started
+    networks:
+      - shoploc-network
+
+volumes:
+  shoploc-db-data:
+  keycloak-db-data:
+
+networks:
+  shoploc-network:
+    driver: bridge
