@@ -1,6 +1,6 @@
 # Docker compose complet ShopLoc + Dockerfile de chaque service (v2)
 
-Contenu : base PostgreSQL **commune** à tous les services, base PostgreSQL **dédiée** à Keycloak (avec import automatique de `realm-shoploc.json`), Config Server, `catalog-service`, `order-service` et `api-gateway`. Un `docker compose up -d` démarre tout, dans le bon ordre, avec un volume par base. Les commentaires du code sont en anglais.
+Contenu : base PostgreSQL **commune** à tous les services, base PostgreSQL **dédiée** à Keycloak (avec import automatique de `realm-shoploc.json`), Config Server, `catalog-service`, `order-service` et `api-gateway`. Un `docker compose up -d` démarre tout, dans le bon ordre, avec un volume par base.
 
 ## Arborescence du dépôt `shoploc-infrastructure`
 
