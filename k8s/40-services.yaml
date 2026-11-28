@@ -59,7 +59,7 @@ spec:
             - name: SPRING_CONFIG_IMPORT
               value: "configserver:http://config-server:8888"
             - name: JAVA_OPTS
-              value: "-XX:MaxRAMPercentage=70"
+              value: "-XX:MaxRAMPercentage=60"
             - name: DB_URL
               value: "jdbc:postgresql://shoploc-db:5432/shoploc-db"
             - name: DB_USERNAME
@@ -71,7 +71,7 @@ spec:
           startupProbe:
             tcpSocket: { port: 8081 }
             periodSeconds: 5
-            failureThreshold: 72
+            failureThreshold: 144
           readinessProbe:
             tcpSocket: { port: 8081 }
             periodSeconds: 5
@@ -80,7 +80,7 @@ spec:
             periodSeconds: 20
             failureThreshold: 3
           resources:
-            requests: { memory: 320Mi, cpu: 50m }
+            requests: { memory: 320Mi, cpu: 200m }
             limits: { memory: 448Mi }
 ---
 apiVersion: v1
@@ -141,7 +141,7 @@ spec:
             - name: SPRING_CONFIG_IMPORT
               value: "configserver:http://config-server:8888"
             - name: JAVA_OPTS
-              value: "-XX:MaxRAMPercentage=70"
+              value: "-XX:MaxRAMPercentage=60"
             - name: DB_URL
               value: "jdbc:postgresql://shoploc-db:5432/shoploc-db"
             - name: DB_USERNAME
@@ -155,7 +155,7 @@ spec:
           startupProbe:
             tcpSocket: { port: 8082 }
             periodSeconds: 5
-            failureThreshold: 72
+            failureThreshold: 144
           readinessProbe:
             tcpSocket: { port: 8082 }
             periodSeconds: 5
@@ -164,7 +164,7 @@ spec:
             periodSeconds: 20
             failureThreshold: 3
           resources:
-            requests: { memory: 320Mi, cpu: 50m }
+            requests: { memory: 320Mi, cpu: 200m }
             limits: { memory: 448Mi }
 ---
 apiVersion: v1
@@ -225,7 +225,7 @@ spec:
             - name: SPRING_CONFIG_IMPORT
               value: "configserver:http://config-server:8888"
             - name: JAVA_OPTS
-              value: "-XX:MaxRAMPercentage=70"
+              value: "-XX:MaxRAMPercentage=60"
             - name: DB_URL
               value: "jdbc:postgresql://shoploc-db:5432/shoploc-db"
             - name: DB_USERNAME
@@ -243,7 +243,7 @@ spec:
           startupProbe:
             tcpSocket: { port: 8083 }
             periodSeconds: 5
-            failureThreshold: 72
+            failureThreshold: 144
           readinessProbe:
             tcpSocket: { port: 8083 }
             periodSeconds: 5
@@ -252,7 +252,7 @@ spec:
             periodSeconds: 20
             failureThreshold: 3
           resources:
-            requests: { memory: 320Mi, cpu: 50m }
+            requests: { memory: 320Mi, cpu: 200m }
             limits: { memory: 448Mi }
 ---
 apiVersion: v1
@@ -313,7 +313,7 @@ spec:
             - name: SPRING_CONFIG_IMPORT
               value: "configserver:http://config-server:8888"
             - name: JAVA_OPTS
-              value: "-XX:MaxRAMPercentage=70"
+              value: "-XX:MaxRAMPercentage=60"
             - name: CATALOG_URL
               value: "http://catalog-service:8081"
             - name: ORDER_URL
@@ -329,7 +329,7 @@ spec:
           startupProbe:
             tcpSocket: { port: 8080 }
             periodSeconds: 5
-            failureThreshold: 72
+            failureThreshold: 144
           readinessProbe:
             tcpSocket: { port: 8080 }
             periodSeconds: 5
@@ -338,5 +338,5 @@ spec:
             periodSeconds: 20
             failureThreshold: 3
           resources:
-            requests: { memory: 320Mi, cpu: 50m }
+            requests: { memory: 320Mi, cpu: 200m }
             limits: { memory: 448Mi }
