@@ -1,0 +1,41 @@
+name: Deploy
+
+# Quand le docker-compose (ou le realm Keycloak) change sur develop ou main,
+# la VM récupère la nouvelle version et applique les changements.
+# Rien n'est fait si la VM suit l'autre branche (TAG dans son .env).
+
+on:
+  push:
+    branches:
+      - develop
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Appliquer le docker-compose sur la VM
+    runs-on: [self-hosted, shoploc-vm]
+    concurrency:
+      group: shoploc-vm-deploy
+      cancel-in-progress: false
+
+    steps:
+      - name: Mettre à jour la stack
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          cd /opt/shoploc/shoploc-infrastructure
+          VM_TAG=$(grep -E '^TAG=' .env | cut -d= -f2)
+          if [ "$VM_TAG" != "$BRANCH" ]; then
+            echo "La VM suit TAG=$VM_TAG : rien à faire pour la branche $BRANCH."
+            exit 0
+          fi
+          git pull --ff-only
+          docker compose pull
+          docker compose up -d --wait shoploc-db keycloak-db config-server
+          docker compose up -d
+          docker image prune -f
+          docker compose ps
