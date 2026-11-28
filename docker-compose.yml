@@ -8,7 +8,7 @@ x-java: &java
   mem_limit: 640m                     # la JVM prend 75 % de cette limite
   networks: [shoploc]
   environment: &java-env
-    SPRING_CONFIG_IMPORT: optional:configserver:http://config-server:8888
+    SPRING_CONFIG_IMPORT: configserver:http://config-server:8888   # obligatoire : sans config, le service s arrete et Docker le relance
     DB_URL: jdbc:postgresql://shoploc-db:5432/shoploc-db
     DB_USERNAME: ${DB_USER}
     DB_PASSWORD: ${DB_PASSWORD}
@@ -100,7 +100,7 @@ services:
     <<: *java
     image: ghcr.io/5ync-shoploc/shoploc-api-gateway:${TAG:-develop}
     environment:
-      SPRING_CONFIG_IMPORT: optional:configserver:http://config-server:8888
+      SPRING_CONFIG_IMPORT: configserver:http://config-server:8888   # obligatoire : sans config, le service s arrete et Docker le relance
       CATALOG_URL: http://catalog-service:8081
       ORDER_URL: http://order-service:8082
       IDENTITY_URL: http://identity-service:8083
