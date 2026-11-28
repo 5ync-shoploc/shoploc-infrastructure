@@ -1,0 +1,78 @@
+# PostgreSQL : une seule base pour toute l'application (schémas catalog, orders, identity)
+# et une base "keycloak" pour Keycloak. Épinglée sur la VM 1 (étiquette shoploc/role=data),
+# car ses données sont stockées sur le disque de cette machine.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+data:
+  01-keycloak.sql: |
+    CREATE DATABASE keycloak;
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shoploc-db
+spec:
+  selector:
+    app: shoploc-db
+  ports:
+    - port: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: shoploc-db
+spec:
+  serviceName: shoploc-db
+  replicas: 1
+  selector:
+    matchLabels:
+      app: shoploc-db
+  template:
+    metadata:
+      labels:
+        app: shoploc-db
+    spec:
+      enableServiceLinks: false
+      nodeSelector:
+        shoploc/role: data
+      containers:
+        - name: postgres
+          image: postgres:16
+          env:
+            - name: POSTGRES_DB
+              value: shoploc-db
+            - name: POSTGRES_USER
+              valueFrom: { secretKeyRef: { name: shoploc-secrets, key: DB_USER } }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: shoploc-secrets, key: DB_PASSWORD } }
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d shoploc-db"]
+            periodSeconds: 5
+          resources:
+            requests: { memory: 192Mi, cpu: 100m }
+            limits: { memory: 384Mi }
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+      volumes:
+        - name: init
+          configMap:
+            name: postgres-init
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-path
+        resources:
+          requests:
+            storage: 5Gi
