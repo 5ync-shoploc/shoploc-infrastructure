@@ -60,7 +60,7 @@ spec:
             httpGet: { path: /auth/login, port: 3000 }
             periodSeconds: 10
           resources:
-            requests: { memory: 96Mi, cpu: 50m }
+            requests: { memory: 96Mi, cpu: 100m }
             limits: { memory: 256Mi }
 ---
 apiVersion: networking.k8s.io/v1
