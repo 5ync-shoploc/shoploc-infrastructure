@@ -1,6 +1,9 @@
 # shoploc-infrastructure
 
-Déploiement complet de ShopLoc avec Docker Compose, sur la VM OpenStack de l'Université de Lille.
+Déploiement de ShopLoc sur le cloud OpenStack de l'Université de Lille, de deux façons :
+
+- **Kubernetes (k3s) sur 3 VM** — dossier `k8s/` : chaque service en 2 copies réparties sur les VM, reprise automatique si une VM tombe, montée en charge automatique. C'est le déploiement principal.
+- **Docker Compose sur 1 VM** — `docker-compose.yml` : solution simple, gardée en secours.
 
 ## Contenu
 
@@ -45,3 +48,28 @@ docker compose ps
 | Revenir à une version | `TAG=<sha du commit>` dans `.env`, puis `docker compose up -d` |
 | Tout arrêter (données gardées) | `docker compose down` |
 | Tout effacer, bases comprises | `docker compose down -v` |
+
+## Kubernetes (k3s)
+
+```text
+k8s/
+├── 10-postgres.yaml              PostgreSQL (base shoploc-db + base keycloak), épinglé sur la VM 1
+├── 20-keycloak.yaml              Keycloak, épinglé sur la VM 1 ; console sur le port 30180
+├── 30-config-server.yaml         1 copie
+├── 40-services.yaml              catalog, order, identity, api-gateway : 2 copies chacun
+├── 50-frontend.yaml              front en 2 copies + Ingress (port 80 de chaque VM)
+├── 60-haute-disponibilite.yaml   montée en charge auto (HPA) + PodDisruptionBudgets
+└── deploy.sh                     crée les secrets depuis .env puis applique tout
+```
+
+| Besoin | Commande (sur la VM 1) |
+| --- | --- |
+| Déployer / mettre à jour | `bash k8s/deploy.sh` |
+| État des copies et VM | `kubectl -n shoploc get pods -o wide` |
+| Logs d'un service | `kubectl -n shoploc logs deploy/order-service` |
+| Changer le nombre de copies | `kubectl -n shoploc scale deploy/catalog-service --replicas=3` |
+| État de la montée en charge | `kubectl -n shoploc get hpa` |
+| Redémarrer un service | `kubectl -n shoploc rollout restart deploy/order-service` |
+
+Une VM qui ne répond plus voit ses copies recréées sur les autres après 30 secondes.
+PostgreSQL et Keycloak restent sur la VM 1 (données sur son disque) : c'est la limite connue de cette architecture.
