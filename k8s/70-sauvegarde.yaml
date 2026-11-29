@@ -1,0 +1,74 @@
+# Sauvegarde automatique de la base, chaque nuit à 3 h (heure de Paris).
+# Deux fichiers par nuit : shoploc-db_<date>.dump (catalogue, commandes, utilisateurs)
+# et keycloak_<date>.dump (comptes de connexion). On garde 7 jours.
+# Les sauvegardes sont rangées sur une des petites VM, pas sur la VM principale :
+# si la VM principale disparaît, elles existent toujours.
+# Outils (sur la VM principale) : bash k8s/sauvegarde.sh
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: shoploc-backups
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: shoploc-db-backup
+spec:
+  schedule: "0 3 * * *"
+  timeZone: Europe/Paris
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: Never
+          enableServiceLinks: false
+          # jamais sur la VM principale (celle de la base)
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                  - matchExpressions:
+                      - key: shoploc/role
+                        operator: NotIn
+                        values: [data]
+          containers:
+            - name: sauvegarde
+              image: postgres:16
+              env:
+                - name: PGHOST
+                  value: shoploc-db
+                - name: PGUSER
+                  valueFrom: { secretKeyRef: { name: shoploc-secrets, key: DB_USER } }
+                - name: PGPASSWORD
+                  valueFrom: { secretKeyRef: { name: shoploc-secrets, key: DB_PASSWORD } }
+              command:
+                - sh
+                - -c
+                - |
+                  set -e
+                  d=$(date +%Y-%m-%d_%H%M)
+                  pg_dump -Fc -d shoploc-db -f /backups/shoploc-db_$d.dump
+                  pg_dump -Fc -d keycloak -f /backups/keycloak_$d.dump
+                  find /backups -name '*.dump' -mtime +6 -delete
+                  echo "Sauvegarde $d terminée :"
+                  ls -lh /backups
+              resources:
+                requests: { memory: 64Mi, cpu: 50m }
+                limits: { memory: 256Mi }
+              volumeMounts:
+                - name: backups
+                  mountPath: /backups
+          volumes:
+            - name: backups
+              persistentVolumeClaim:
+                claimName: shoploc-backups
