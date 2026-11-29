@@ -1,0 +1,123 @@
+# Déploiement complet de ShopLoc sur une VM (voir README.md).
+# Les mots de passe viennent du fichier .env (jamais commité) : cp .env.example .env
+name: shoploc
+
+# Réglages communs aux services Java
+x-java: &java
+  restart: unless-stopped
+  mem_limit: 640m                     # la JVM prend 75 % de cette limite
+  networks: [shoploc]
+  environment: &java-env
+    SPRING_CONFIG_IMPORT: configserver:http://config-server:8888   # obligatoire : sans config, le service s arrete et Docker le relance
+    DB_URL: jdbc:postgresql://shoploc-db:5432/shoploc-db
+    DB_USERNAME: ${DB_USER}
+    DB_PASSWORD: ${DB_PASSWORD}
+
+services:
+  shoploc-db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: shoploc-db
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD manquant dans .env}
+    volumes: [shoploc-db-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d shoploc-db"]
+      interval: 5s
+      retries: 10
+    networks: [shoploc]
+
+  keycloak-db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?KEYCLOAK_DB_PASSWORD manquant}
+    volumes: [keycloak-db-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 5s
+      retries: 10
+    networks: [shoploc]
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4.0        # même version que celle de l'identity-service en local
+    restart: unless-stopped
+    command: start-dev --import-realm
+    environment:
+      # le realm importé lit ce secret pour le client shoploc-identity
+      SHOPLOC_IDENTITY_CLIENT_SECRET: ${IDENTITY_CLIENT_SECRET:?IDENTITY_CLIENT_SECRET manquant}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD manquant}
+    ports: ["8180:8080"]               # console d'admin uniquement
+    volumes: [./keycloak/realm-shoploc.json:/opt/keycloak/data/import/realm-shoploc.json:ro]
+    depends_on: { keycloak-db: { condition: service_healthy } }
+    networks: [shoploc]
+
+  config-server:
+    image: ghcr.io/5ync-shoploc/shoploc-config-server:${TAG:-develop}
+    restart: unless-stopped
+    mem_limit: 384m
+    networks: [shoploc]
+    # « prêt » = le port 8888 répond ; les services Java attendent cet état avant de démarrer
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/localhost/8888'"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  catalog-service:
+    <<: *java
+    image: ghcr.io/5ync-shoploc/shoploc-catalog-service:${TAG:-develop}
+    depends_on: { shoploc-db: { condition: service_healthy }, config-server: { condition: service_healthy } }
+
+  order-service:
+    <<: *java
+    image: ghcr.io/5ync-shoploc/shoploc-order-service:${TAG:-develop}
+    environment:
+      <<: *java-env
+      CATALOG_URL: http://catalog-service:8081
+    depends_on: { shoploc-db: { condition: service_healthy }, config-server: { condition: service_healthy } }
+
+  identity-service:
+    <<: *java
+    image: ghcr.io/5ync-shoploc/shoploc-identity-service:${TAG:-develop}
+    environment:
+      <<: *java-env
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_ISSUER_URL: http://keycloak:8080/realms/shoploc
+      SHOPLOC_IDENTITY_CLIENT_SECRET: ${IDENTITY_CLIENT_SECRET}
+    depends_on: { shoploc-db: { condition: service_healthy }, config-server: { condition: service_healthy }, keycloak: { condition: service_started } }
+
+  api-gateway:
+    <<: *java
+    image: ghcr.io/5ync-shoploc/shoploc-api-gateway:${TAG:-develop}
+    environment:
+      SPRING_CONFIG_IMPORT: configserver:http://config-server:8888   # obligatoire : sans config, le service s arrete et Docker le relance
+      CATALOG_URL: http://catalog-service:8081
+      ORDER_URL: http://order-service:8082
+      IDENTITY_URL: http://identity-service:8083
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_ISSUER_URL: http://keycloak:8080/realms/shoploc
+    depends_on: { config-server: { condition: service_healthy }, catalog-service: { condition: service_started }, order-service: { condition: service_started }, identity-service: { condition: service_started } }
+
+  frontend:
+    image: ghcr.io/5ync-shoploc/shoploc-frontend:${TAG:-develop}
+    restart: unless-stopped
+    ports: ["80:3000"]                 # le site, seul port public
+    depends_on: [api-gateway]
+    networks: [shoploc]
+
+volumes:
+  shoploc-db-data:
+  keycloak-db-data:
+
+networks:
+  shoploc:

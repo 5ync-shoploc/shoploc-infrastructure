@@ -1,0 +1,38 @@
+name: Deploy
+
+# Quand les fichiers Kubernetes (k8s/) ou le realm Keycloak changent sur develop ou main,
+# le cluster récupère la nouvelle version et applique les changements.
+# Rien n'est fait si le cluster suit l'autre branche (TAG dans le .env de la VM principale).
+
+on:
+  push:
+    branches:
+      - develop
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Appliquer les fichiers Kubernetes
+    runs-on: [self-hosted, shoploc-vm]
+    concurrency:
+      group: shoploc-vm-deploy
+      cancel-in-progress: false
+
+    steps:
+      - name: Mettre à jour le cluster
+        env:
+          BRANCH: ${{ github.ref_name }}
+          KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+        run: |
+          cd /opt/shoploc/shoploc-infrastructure
+          VM_TAG=$(grep -E '^TAG=' .env | cut -d= -f2)
+          if [ "$VM_TAG" != "$BRANCH" ]; then
+            echo "Le cluster suit TAG=$VM_TAG : rien à faire pour la branche $BRANCH."
+            exit 0
+          fi
+          git pull --ff-only
+          bash k8s/deploy.sh

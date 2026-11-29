@@ -1,0 +1,90 @@
+# Montée en charge automatique : Kubernetes ajoute des copies quand le CPU moyen dépasse 70 %
+# (max 3, limité par la mémoire des VM). metrics-server est fourni par k3s.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: frontend
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: frontend }
+  minReplicas: 2
+  maxReplicas: 3
+  # N'ajoute une copie que si la charge dure 3 minutes (pas pour le pic CPU d'un démarrage Java)
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 180
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: api-gateway
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: api-gateway }
+  minReplicas: 2
+  maxReplicas: 3
+  # N'ajoute une copie que si la charge dure 3 minutes (pas pour le pic CPU d'un démarrage Java)
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 180
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: catalog-service
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: catalog-service }
+  minReplicas: 2
+  maxReplicas: 3
+  # N'ajoute une copie que si la charge dure 3 minutes (pas pour le pic CPU d'un démarrage Java)
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 180
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
+---
+# Lors d'une maintenance (vidage d'une VM), au moins 1 copie de chaque service reste en ligne
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: frontend
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: frontend } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: api-gateway
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: api-gateway } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: catalog-service
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: catalog-service } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: order-service
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: order-service } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: identity-service
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: identity-service } }
