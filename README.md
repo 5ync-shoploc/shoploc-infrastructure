@@ -73,3 +73,17 @@ k8s/
 
 Une VM qui ne répond plus voit ses copies recréées sur les autres après 30 secondes.
 PostgreSQL et Keycloak restent sur la VM 1 (données sur son disque) : c'est la limite connue de cette architecture.
+
+## Sauvegarde de la base
+
+Chaque nuit à 3 h, Kubernetes sauvegarde la base ShopLoc et celle de Keycloak
+(`k8s/70-sauvegarde.yaml`). Les 7 derniers jours sont conservés sur une des petites VM.
+
+Sur la VM principale, depuis `/opt/shoploc/shoploc-infrastructure` :
+
+| Commande | Effet |
+|---|---|
+| `bash k8s/sauvegarde.sh maintenant` | Sauvegarde immédiate |
+| `bash k8s/sauvegarde.sh liste` | Liste des sauvegardes |
+| `bash k8s/sauvegarde.sh telecharger <fichier>` | Copie une sauvegarde dans `~/sauvegardes` de la VM (puis `scp` vers son ordinateur) |
+| `bash k8s/sauvegarde.sh restaurer <date>` | Remet la base dans l'état d'une sauvegarde (demande confirmation) |
