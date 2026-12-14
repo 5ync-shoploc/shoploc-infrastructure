@@ -96,6 +96,100 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
+  name: governance-service
+spec:
+  selector:
+    app: governance-service
+  ports:
+    - port: 8084
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: governance-service
+spec:
+  replicas: 2
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: governance-service
+  template:
+    metadata:
+      labels:
+        app: governance-service
+    spec:
+      enableServiceLinks: false
+      imagePullSecrets:
+        - name: ghcr
+      # si une VM ne répond plus, ses copies sont recréées ailleurs après 30 s (300 s par défaut)
+      tolerations:
+        - key: node.kubernetes.io/unreachable
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
+        - key: node.kubernetes.io/not-ready
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
+      affinity:
+        # De préférence sur les 2 petites VM : la VM principale garde sa mémoire
+        # pour la base de données et Keycloak (si besoin, Kubernetes l'utilise quand même)
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 50
+              preference:
+                matchExpressions:
+                  - key: shoploc/role
+                    operator: NotIn
+                    values: [data]
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app: governance-service
+      containers:
+        - name: governance-service
+          image: ghcr.io/5ync-shoploc/shoploc-governance-service:develop
+          imagePullPolicy: Always
+          env:
+            - name: SPRING_CONFIG_IMPORT
+              value: "configserver:http://config-server:8888"
+            - name: JAVA_OPTS
+              value: "-XX:MaxRAMPercentage=60"
+            - name: DB_URL
+              value: "jdbc:postgresql://shoploc-db:5432/shoploc-db"
+            - name: DB_USERNAME
+              valueFrom: { secretKeyRef: { name: shoploc-secrets, key: DB_USER } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: shoploc-secrets, key: DB_PASSWORD } }
+            - name: CATALOG_URL
+              value: "http://catalog-service:8081"
+          ports:
+            - containerPort: 8084
+          startupProbe:
+            tcpSocket: { port: 8084 }
+            periodSeconds: 5
+            failureThreshold: 144
+          readinessProbe:
+            tcpSocket: { port: 8084 }
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: 8084 }
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests: { memory: 320Mi, cpu: 200m }
+            limits: { memory: 448Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
   name: order-service
 spec:
   selector:
@@ -360,6 +454,8 @@ spec:
               value: "http://order-service:8082"
             - name: IDENTITY_URL
               value: "http://identity-service:8083"
+            - name: GOVERNANCE_URL
+              value: "http://governance-service:8084"
             - name: KEYCLOAK_URL
               value: "http://keycloak:8080"
             - name: KEYCLOAK_ISSUER_URL
