@@ -32,7 +32,7 @@ kubectl -n $NS apply -f k8s/
 
 # Branche suivie (develop ou main) : les images utilisent l'étiquette TAG du .env
 TAG="${TAG:-develop}"
-for d in config-server catalog-service order-service identity-service api-gateway frontend; do
+for d in config-server catalog-service order-service identity-service governance-service api-gateway frontend; do
   kubectl -n $NS set image deployment/$d $d=ghcr.io/5ync-shoploc/shoploc-$d:$TAG >/dev/null
 done
 
